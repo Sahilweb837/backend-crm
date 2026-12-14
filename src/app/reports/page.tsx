@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Download } from "lucide-react";
+import { BarChart3, Download, RefreshCw } from "lucide-react";
 import { AdminShell } from "@/components/layout/AdminShell";
+import { DonutBreakdownChart, HorizontalBarChart } from "@/components/charts/AnalyticsCharts";
 import { Button, Card, ErrorBanner, LoadingSkeleton, PageHeader } from "@/components/ui/Primitives";
 import { useToast } from "@/components/ui/ToastProvider";
 import { apiDownloadCsv, apiFetch, ApiError } from "@/lib/api";
@@ -27,6 +28,8 @@ interface ReportsData {
   }>;
 }
 
+const STATUS_COLORS = ["#FF5830", "#101010", "#10B981", "#6366F1", "#F59E0B", "#6B7280"];
+
 export default function ReportsPage() {
   const { notify } = useToast();
   const [data, setData] = useState<ReportsData | null>(null);
@@ -37,7 +40,7 @@ export default function ReportsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiFetch<{ data: ReportsData }>("/admin/reports");
+      const res = await apiFetch<{ data: ReportsData }>("/admin/reports", { noCache: true });
       setData(res.data);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load reports.");
@@ -59,20 +62,26 @@ export default function ReportsPage() {
     }
   };
 
+  const totalEnrollments =
+    data?.enrollment_by_status.reduce((sum, item) => sum + Number(item.count || 0), 0) ?? 0;
+
   return (
-    <AdminShell title="Reports">
+    <AdminShell title="Analytics & Reports">
       <PageHeader
         title="Analytics & Reports"
-        subtitle="Real-time revenue, enrollment, exam performance, and CSV exports."
+        subtitle="Dedicated visual graphs for course revenue, enrollments, attendance, exam scores & CSV exports."
         actions={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => void loadReports()} disabled={loading}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+            </Button>
             <Button variant="outline" size="sm" onClick={() => void exportCsv("enrollments")}>
-              <Download className="h-3.5 w-3.5" /> Export Enrollments CSV
+              <Download className="h-3.5 w-3.5" /> Enrollments CSV
             </Button>
             <Button size="sm" onClick={() => void exportCsv("payments")}>
-              <Download className="h-3.5 w-3.5" /> Export Payments CSV
+              <Download className="h-3.5 w-3.5" /> Payments CSV
             </Button>
-          </>
+          </div>
         }
       />
 
@@ -83,76 +92,104 @@ export default function ReportsPage() {
       ) : data ? (
         <div className="grid gap-6 lg:grid-cols-2">
           <Card>
-            <h2 className="mb-3 text-base font-bold text-[#1C1917]">Revenue by Course</h2>
-            {data.revenue_by_course.length === 0 ? (
-              <p className="text-sm text-[#8C827C]">No paid course sales yet.</p>
-            ) : (
-              <div className="space-y-2.5">
-                {data.revenue_by_course.map((r) => (
-                  <div key={r.id} className="flex items-center justify-between rounded-xl bg-[#FCF9F6] px-3.5 py-2.5">
-                    <div>
-                      <p className="text-sm font-semibold text-[#1C1917]">{r.title}</p>
-                      <p className="text-xs text-[#6B635E]">{r.sales_count} sales</p>
-                    </div>
-                    <span className="font-bold text-[#FF6A2B]">${Number(r.revenue).toFixed(2)}</span>
-                  </div>
-                ))}
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-[#101010]">Revenue by Course</h2>
+                <p className="text-xs text-[#6B7280]">Proportional sales &amp; revenue chart</p>
               </div>
+              <BarChart3 className="h-4 w-4 text-[#FF5830]" />
+            </div>
+            {data.revenue_by_course.length === 0 ? (
+              <p className="py-6 text-center text-xs text-[#7B7E87]">No paid course sales yet.</p>
+            ) : (
+              <HorizontalBarChart
+                valuePrefix="₹"
+                items={data.revenue_by_course.map((r, idx) => ({
+                  label: r.title,
+                  subLabel: `${r.sales_count} sales`,
+                  value: Number(r.revenue || 0),
+                  color: idx === 0 ? "#FF5830" : "#101010",
+                }))}
+              />
             )}
           </Card>
 
           <Card>
-            <h2 className="mb-3 text-base font-bold text-[#1C1917]">Instructor Workload</h2>
-            {data.instructor_workload.length === 0 ? (
-              <p className="text-sm text-[#8C827C]">No instructors found.</p>
+            <div className="mb-4">
+              <h2 className="text-base font-bold text-[#101010]">Enrollments Breakdown</h2>
+              <p className="text-xs text-[#6B7280]">Distribution across enrollment statuses</p>
+            </div>
+            {data.enrollment_by_status.length === 0 ? (
+              <p className="py-6 text-center text-xs text-[#7B7E87]">No enrollments recorded yet.</p>
             ) : (
-              <div className="space-y-2.5">
-                {data.instructor_workload.map((i) => (
-                  <div key={i.id} className="flex items-center justify-between rounded-xl bg-[#FCF9F6] px-3.5 py-2.5">
+              <DonutBreakdownChart
+                centerValue={totalEnrollments}
+                centerLabel="Total"
+                slices={data.enrollment_by_status.map((item, idx) => ({
+                  label: item.status,
+                  value: Number(item.count || 0),
+                  color: STATUS_COLORS[idx % STATUS_COLORS.length],
+                }))}
+              />
+            )}
+          </Card>
+
+          <Card>
+            <div className="mb-4">
+              <h2 className="text-base font-bold text-[#101010]">Exam Performance Graph</h2>
+              <p className="text-xs text-[#6B7280]">Average percentage score &amp; pass count</p>
+            </div>
+            {data.exam_performance.length === 0 ? (
+              <p className="py-6 text-center text-xs text-[#7B7E87]">No graded exam attempts yet.</p>
+            ) : (
+              <HorizontalBarChart
+                valueSuffix="%"
+                items={data.exam_performance.map((ex, idx) => ({
+                  label: ex.title,
+                  subLabel: `${ex.attempts_count} attempts · ${ex.passed_count} passed`,
+                  value: Math.round(Number(ex.avg_percentage || 0) * 10) / 10,
+                  color: idx % 2 === 0 ? "#FF5830" : "#101010",
+                }))}
+              />
+            )}
+          </Card>
+
+          <Card>
+            <div className="mb-4">
+              <h2 className="text-base font-bold text-[#101010]">Attendance &amp; Instructor Workload</h2>
+              <p className="text-xs text-[#6B7280]">Class attendance stats &amp; faculty distribution</p>
+            </div>
+            {data.attendance_stats.length > 0 && (
+              <div className="mb-5">
+                <HorizontalBarChart
+                  items={data.attendance_stats.map((a, idx) => ({
+                    label: a.status.replace(/_/g, " ").toUpperCase(),
+                    value: Number(a.count || 0),
+                    color: STATUS_COLORS[idx % STATUS_COLORS.length],
+                  }))}
+                />
+              </div>
+            )}
+            <div className="space-y-2 border-t border-[#F0F1F3] pt-4">
+              {data.instructor_workload.length === 0 ? (
+                <p className="text-xs text-[#7B7E87]">No instructors found.</p>
+              ) : (
+                data.instructor_workload.map((i) => (
+                  <div
+                    key={i.id}
+                    className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-[#FAFAFA] px-3.5 py-2.5 text-xs"
+                  >
                     <div>
-                      <p className="text-sm font-semibold text-[#1C1917]">{i.name}</p>
-                      <p className="text-xs text-[#6B635E]">{i.email}</p>
+                      <p className="font-bold text-[#101010]">{i.name}</p>
+                      <p className="text-[#6B7280]">{i.email}</p>
                     </div>
-                    <span className="text-xs font-semibold text-[#57504B]">
+                    <span className="rounded-md bg-white px-2.5 py-1 font-bold text-[#101010] border border-[#E5E7EB]">
                       {i.instructed_courses_count} courses · {i.instructed_batches_count} batches
                     </span>
                   </div>
-                ))}
-              </div>
-            )}
-          </Card>
-
-          <Card>
-            <h2 className="mb-3 text-base font-bold text-[#1C1917]">Enrollments by Status</h2>
-            <div className="grid grid-cols-2 gap-3">
-              {data.enrollment_by_status.map((item) => (
-                <div key={item.status} className="rounded-xl bg-[#FCF9F6] p-3">
-                  <p className="text-xs uppercase text-[#8C827C]">{item.status}</p>
-                  <p className="mt-1 text-xl font-extrabold text-[#1C1917]">{item.count}</p>
-                </div>
-              ))}
+                ))
+              )}
             </div>
-          </Card>
-
-          <Card>
-            <h2 className="mb-3 text-base font-bold text-[#1C1917]">Exam Performance</h2>
-            {data.exam_performance.length === 0 ? (
-              <p className="text-sm text-[#8C827C]">No graded exam attempts yet.</p>
-            ) : (
-              <div className="space-y-2.5">
-                {data.exam_performance.map((ex) => (
-                  <div key={ex.id} className="flex items-center justify-between rounded-xl bg-[#FCF9F6] px-3.5 py-2.5">
-                    <div>
-                      <p className="text-sm font-semibold text-[#1C1917]">{ex.title}</p>
-                      <p className="text-xs text-[#6B635E]">
-                        {ex.attempts_count} attempts · {ex.passed_count} passed
-                      </p>
-                    </div>
-                    <span className="font-bold text-[#1C1917]">{Number(ex.avg_percentage).toFixed(1)}%</span>
-                  </div>
-                ))}
-              </div>
-            )}
           </Card>
         </div>
       ) : null}

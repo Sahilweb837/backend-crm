@@ -5,26 +5,35 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  BarChart3,
   Briefcase,
   Building2,
   CalendarCheck,
   Check,
+  CheckSquare,
   ClipboardList,
   DollarSign,
   Edit3,
+  ExternalLink,
+  LayoutGrid,
   Mail,
+  Menu,
   MessageSquare,
+  MessagesSquare,
   Phone,
+  PhoneCall,
   Plus,
   Receipt,
   RefreshCw,
   Search,
   Send,
+  ShieldCheck,
   Trash2,
   Users,
   Wallet,
   X,
 } from "lucide-react";
+import { HorizontalBarChart } from "@/components/charts/AnalyticsCharts";
 import {
   Button,
   EmptyState,
@@ -69,6 +78,7 @@ export default function OfficeWorkspacePage() {
   const { notify } = useToast();
 
   const [tab, setTab] = useState<OfficeTab>("expenses");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -180,14 +190,16 @@ export default function OfficeWorkspacePage() {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.replace("/login");
-    } else if (!authLoading && user?.role === "employee") {
+      router.replace("/admin");
+    } else if (!authLoading && (user?.role === "employee" || user?.role === "instructor")) {
       router.replace("/employee");
+    } else if (!authLoading && user?.role === "student") {
+      router.replace("/student");
     }
   }, [authLoading, user, router]);
 
   const loadAll = useCallback(async () => {
-    if (!user || user.role === "employee") return;
+    if (!user || (user.role !== "admin" && user.role !== "super_admin")) return;
     setLoading(true);
     setError(null);
     try {
@@ -521,7 +533,7 @@ export default function OfficeWorkspacePage() {
     }
   };
 
-  if (authLoading || !user) {
+  if (authLoading || !user || (user.role !== "admin" && user.role !== "super_admin")) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F7F7F8]">
         <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#FFE1D9] border-t-[#FF5830]" />
@@ -531,46 +543,197 @@ export default function OfficeWorkspacePage() {
 
   const kpis = overview?.kpis;
 
-  return (
-    <div className="min-h-screen bg-[#F7F7F8] text-[#101010]">
-      {/* Standalone Window Header */}
-      <header className="sticky top-0 z-20 border-b border-[#E5E7EB] bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <img src="/images/logo.png" alt="Netcoder Technology" className="h-8 w-auto object-contain" />
-            <div className="h-5 w-px bg-[#E5E7EB]" />
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm font-bold text-[#101010]">Office Expense, Client CRM &amp; Staff Console</h1>
-                <span className="rounded bg-[#101010] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
-                  {user.role === "super_admin" ? "Super Admin" : "Admin"}
-                </span>
-              </div>
-              <p className="text-[11px] text-[#6B7280]">Dedicated operations window · Live MySQL sync</p>
-            </div>
-          </div>
+  const officeNavItems: Array<{
+    key: OfficeTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }> = [
+    { key: "expenses", label: "Office Expenses", icon: Receipt, badge: expenses.length || undefined },
+    { key: "clients", label: "Client Handling", icon: Building2, badge: clients.length || undefined },
+    { key: "employees", label: "Employees & Logins", icon: Users, badge: employees.length || undefined },
+    { key: "operations", label: "Work, Attendance & Leaves", icon: ClipboardList, badge: kpis?.pending_leaves || undefined },
+    { key: "payroll", label: "Monthly Salaries", icon: Wallet },
+  ];
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/crm"
-              className="rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#101010] hover:bg-[#FAFAFA]"
-            >
-              Student CRM
-            </Link>
-            <Link
-              href="/dashboard"
-              className="rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#101010] hover:bg-[#FAFAFA]"
-            >
-              LMS Dashboard
-            </Link>
-            <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading}>
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
-            </Button>
+  const expenseByCategory = EXPENSE_CATEGORIES.map((cat) => ({
+    label: cat.toUpperCase(),
+    value: expenses
+      .filter((e) => e.category === cat)
+      .reduce((sum, e) => sum + Number(e.amount || 0), 0),
+  })).filter((c) => c.value > 0);
+
+  const renderOfficeSidebar = (isMobile = false) => (
+    <div className="flex h-full flex-col justify-between bg-white px-3 py-4">
+      <div className="space-y-5">
+        <div className="flex items-center justify-between gap-2 border-b border-[#F0F1F3] px-1.5 pb-3.5">
+          <Link href="/dashboard" className="flex items-center gap-2">
+            <img src="/images/logo.png" alt="Netcoder Technology" className="h-8 w-auto max-w-[140px] object-contain" />
+          </Link>
+          <span className="rounded-md bg-[#101010] px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+            Office
+          </span>
+        </div>
+
+        <div>
+          <p className="mb-1.5 px-2 text-[10px] font-bold uppercase tracking-wider text-[#7B7E87]">
+            Office &amp; Expense
+          </p>
+          <nav className="space-y-1">
+            {officeNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setTab(item.key);
+                    if (isMobile) setSidebarOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                    active
+                      ? "bg-[#FFF0EC] font-bold text-[#FF5830]"
+                      : "font-medium text-[#4B4D54] hover:bg-[#F3F4F6] hover:text-[#101010]"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? "text-[#FF5830]" : "text-[#7B7E87]"}`} />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                        active ? "bg-[#FF5830] text-white" : "bg-[#F1F2F4] text-[#52545A]"
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div>
+          <p className="mb-1.5 px-2 text-[10px] font-bold uppercase tracking-wider text-[#7B7E87]">
+            Admin Modules (New Tab)
+          </p>
+          <div className="space-y-0.5">
+            {[
+              { href: "/dashboard", label: "Admin Overview", icon: LayoutGrid },
+              { href: "/reports", label: "Reports & Graphs", icon: BarChart3 },
+              { href: "/tasks", label: "Task Management", icon: CheckSquare },
+              { href: "/crm", label: "CRM & Calling", icon: PhoneCall },
+              { href: "/netchat", label: "NetChat", icon: MessagesSquare },
+              { href: "/roles-permissions", label: "Roles & RBAC", icon: ShieldCheck },
+            ].map((ext) => {
+              const Icon = ext.icon;
+              return (
+                <a
+                  key={ext.href}
+                  href={ext.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#4B4D54] transition hover:bg-[#F3F4F6] hover:text-[#101010]"
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <Icon className="h-3.5 w-3.5 shrink-0 text-[#7B7E87]" />
+                    <span className="truncate">{ext.label}</span>
+                  </span>
+                  <ExternalLink className="h-3 w-3 shrink-0 text-[#9CA3AF]" />
+                </a>
+              );
+            })}
           </div>
         </div>
-      </header>
+      </div>
 
-      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6">
+      <div className="border-t border-[#F0F1F3] pt-3 text-[11px] text-[#6B7280]">
+        <p className="font-bold text-[#101010]">{user.name}</p>
+        <p className="text-[10px] uppercase text-[#FF5830]">{user.role.replace("_", " ")}</p>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-[#F7F7F8] text-[#101010]">
+      {/* Desktop Office Sidebar */}
+      <aside className="hidden w-[248px] shrink-0 border-r border-[#E5E7EB] bg-white lg:block">
+        <div className="sticky top-0 h-screen overflow-y-auto">{renderOfficeSidebar(false)}</div>
+      </aside>
+
+      {/* Mobile Office Sidebar Drawer */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="fixed inset-0 bg-black/35" onClick={() => setSidebarOpen(false)} />
+          <div className="relative z-10 h-full w-72 overflow-y-auto bg-white shadow-2xl">
+            <button
+              onClick={() => setSidebarOpen(false)}
+              className="absolute right-3 top-4 rounded-xl p-1.5 text-[#52545A] hover:bg-[#F3F4F6]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            {renderOfficeSidebar(true)}
+          </div>
+        </div>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Standalone Window Header */}
+        <header className="sticky top-0 z-20 border-b border-[#E5E7EB] bg-white/95 backdrop-blur">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                className="rounded-lg border border-[#E5E7EB] p-2 text-[#52545A] hover:bg-[#F7F7F8] lg:hidden"
+                aria-label="Open office menu"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-sm font-bold text-[#101010] sm:text-base">
+                    Office Expense, Client CRM &amp; Staff Console
+                  </h1>
+                  <span className="rounded bg-[#101010] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                    {user.role === "super_admin" ? "Super Admin" : "Admin"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#6B7280]">Dedicated operations tab · Live MySQL sync</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href="/netchat"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#101010] hover:border-[#FF5830]"
+              >
+                <MessagesSquare className="h-3.5 w-3.5 text-[#FF5830]" />
+                NetChat
+                <ExternalLink className="h-3 w-3 opacity-60" />
+              </a>
+              <a
+                href="/dashboard"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#101010] hover:bg-[#FAFAFA]"
+              >
+                Admin Overview
+                <ExternalLink className="h-3 w-3 opacity-60" />
+              </a>
+              <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading}>
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+              </Button>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 px-4 py-5 sm:px-6">
         {error && <ErrorBanner message={error} onRetry={() => void loadAll()} />}
 
         {/* KPI Bar */}
@@ -675,6 +838,28 @@ export default function OfficeWorkspacePage() {
           <>
             {/* Tab 1: Office Expenses */}
             {tab === "expenses" && (
+              <div className="space-y-4">
+                {expenseByCategory.length > 0 && (
+                  <div className="rounded-lg border border-[#E5E7EB] bg-white p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <div>
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#101010]">
+                          Expense Breakdown by Category
+                        </h3>
+                        <p className="text-[11px] text-[#6B7280]">Live spend distribution across office categories</p>
+                      </div>
+                      <BarChart3 className="h-4 w-4 text-[#FF5830]" />
+                    </div>
+                    <HorizontalBarChart
+                      valuePrefix="₹"
+                      items={expenseByCategory.map((c, idx) => ({
+                        label: c.label,
+                        value: c.value,
+                        color: idx === 0 ? "#FF5830" : "#101010",
+                      }))}
+                    />
+                  </div>
+                )}
               <div className="overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#FAFAFA] px-4 py-3">
                   <div>
@@ -763,6 +948,7 @@ export default function OfficeWorkspacePage() {
                     </table>
                   </div>
                 )}
+              </div>
               </div>
             )}
 
@@ -1874,6 +2060,7 @@ export default function OfficeWorkspacePage() {
           </div>
         )}
       </Modal>
+      </div>
     </div>
   );
 }

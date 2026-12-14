@@ -138,8 +138,21 @@ async function executeFetch<T>(
     if (res.status === 401 && typeof window !== "undefined") {
       setStoredToken(null);
       invalidateApiCache();
-      if (!window.location.pathname.startsWith("/login")) {
-        window.location.href = "/login";
+      const path = window.location.pathname;
+      if (path.startsWith("/employee") || path.startsWith("/netchat") || path.startsWith("/team-chat")) {
+        if (!path.startsWith("/employee-login")) {
+          window.location.href = "/employee-login";
+        }
+      } else if (path.startsWith("/student")) {
+        if (!path.startsWith("/student-login")) {
+          window.location.href = "/student-login";
+        }
+      } else if (
+        !path.startsWith("/admin") &&
+        !path.startsWith("/login") &&
+        path !== "/"
+      ) {
+        window.location.href = "/admin";
       }
     }
 

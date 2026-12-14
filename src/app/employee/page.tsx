@@ -8,16 +8,24 @@ import {
   Briefcase,
   CalendarCheck,
   CheckCircle2,
+  CheckSquare,
+  ChevronRight,
   ClipboardList,
   Clock,
+  ExternalLink,
   FileText,
   LogIn,
   LogOut,
   Mail,
+  Menu,
+  MessagesSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   Send,
   Wallet,
+  X,
 } from "lucide-react";
 import {
   Button,
@@ -32,13 +40,13 @@ import {
 import { useToast } from "@/components/ui/ToastProvider";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { TaskManagementBoard } from "@/components/tasks/TaskManagementBoard";
 import type {
   AppNotification,
   EmployeeAttendance,
   EmployeeDashboardData,
   EmployeeLeave,
   EmployeeSalary,
-  EmployeeTask,
   MessageItem,
   PaginatedResponse,
 } from "@/types/lms";
@@ -51,8 +59,9 @@ export default function EmployeePortalPage() {
   const { notify } = useToast();
 
   const [activeTab, setActiveTab] = useState<EmployeeTab>("tasks");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [dashboard, setDashboard] = useState<EmployeeDashboardData | null>(null);
-  const [tasks, setTasks] = useState<EmployeeTask[]>([]);
   const [attendance, setAttendance] = useState<EmployeeAttendance[]>([]);
   const [attendanceMonth, setAttendanceMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [leaves, setLeaves] = useState<EmployeeLeave[]>([]);
@@ -65,15 +74,6 @@ export default function EmployeePortalPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [clockBusy, setClockBusy] = useState(false);
-
-  // Task Update Modal
-  const [editingTask, setEditingTask] = useState<EmployeeTask | null>(null);
-  const [taskForm, setTaskForm] = useState({
-    status: "in_progress" as EmployeeTask["status"],
-    progress_percent: "50",
-    work_note: "",
-  });
-  const [savingTask, setSavingTask] = useState(false);
 
   // Leave Apply Modal
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
@@ -93,6 +93,10 @@ export default function EmployeePortalPage() {
   useEffect(() => {
     if (!authLoading && !user) {
       router.replace("/employee-login");
+    } else if (!authLoading && user?.role === "student") {
+      router.replace("/student");
+    } else if (!authLoading && (user?.role === "admin" || user?.role === "super_admin")) {
+      router.replace("/dashboard");
     }
   }, [authLoading, user, router]);
 
@@ -101,9 +105,8 @@ export default function EmployeePortalPage() {
     setLoading(true);
     setError(null);
     try {
-      const [dashRes, tasksRes, attRes, leavesRes, salRes, msgRes, notifRes, dirRes] = await Promise.all([
+      const [dashRes, attRes, leavesRes, salRes, msgRes, notifRes, dirRes] = await Promise.all([
         apiFetch<{ data: EmployeeDashboardData }>("/employee/dashboard", { noCache: true }),
-        apiFetch<{ data: EmployeeTask[] }>("/employee/tasks", { noCache: true }),
         apiFetch<{ data: EmployeeAttendance[] }>("/employee/attendance", {
           params: { month: attendanceMonth },
           noCache: true,
@@ -115,7 +118,6 @@ export default function EmployeePortalPage() {
         apiFetch<{ data: Array<{ id: number; name: string; email: string; role: string }> }>("/users/directory"),
       ]);
       setDashboard(dashRes.data);
-      setTasks(tasksRes.data || []);
       setAttendance(attRes.data || []);
       setLeaves(leavesRes.data || []);
       setSalaries(salRes.data || []);
@@ -154,38 +156,6 @@ export default function EmployeePortalPage() {
       notify("error", "Attendance action failed", err instanceof ApiError ? err.message : "Unable to update attendance.");
     } finally {
       setClockBusy(false);
-    }
-  };
-
-  const openTaskModal = (task: EmployeeTask) => {
-    setEditingTask(task);
-    setTaskForm({
-      status: task.status,
-      progress_percent: String(task.progress_percent),
-      work_note: task.work_note || "",
-    });
-  };
-
-  const handleUpdateTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingTask) return;
-    setSavingTask(true);
-    try {
-      await apiFetch(`/employee/tasks/${editingTask.id}`, {
-        method: "PUT",
-        body: JSON.stringify({
-          status: taskForm.status,
-          progress_percent: Number(taskForm.progress_percent),
-          work_note: taskForm.work_note || null,
-        }),
-      });
-      notify("success", "Work status updated");
-      setEditingTask(null);
-      await loadAll();
-    } catch (err) {
-      notify("error", "Update failed", err instanceof ApiError ? err.message : "Unable to update work status.");
-    } finally {
-      setSavingTask(false);
     }
   };
 
@@ -245,7 +215,7 @@ export default function EmployeePortalPage() {
     }
   };
 
-  if (authLoading || !user) {
+  if (authLoading || !user || user.role === "student" || user.role === "admin" || user.role === "super_admin") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F7F7F8]">
         <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#FFE1D9] border-t-[#FF5830]" />
@@ -256,264 +226,379 @@ export default function EmployeePortalPage() {
   const todayAtt = dashboard?.today_attendance;
   const profile = dashboard?.profile;
 
+  const sidebarGroups: Array<{
+    label: string;
+    items: Array<{
+      key: EmployeeTab | "netchat";
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      badge?: number;
+      href?: string;
+    }>;
+  }> = [
+    {
+      label: "WORKSPACE",
+      items: [
+        { key: "tasks", label: "Task Management", icon: CheckSquare, badge: dashboard?.tasks_summary.active || undefined },
+        { key: "netchat", label: "NetChat", icon: MessagesSquare, href: "/netchat" },
+      ],
+    },
+    {
+      label: "HR & PAYROLL",
+      items: [
+        { key: "attendance", label: "Attendance Record", icon: CalendarCheck },
+        { key: "leaves", label: "Monthly Leave Apply", icon: FileText, badge: dashboard?.leave_summary.pending || undefined },
+        { key: "salaries", label: "Salary & Payslips", icon: Wallet },
+      ],
+    },
+    {
+      label: "COMMUNICATION",
+      items: [
+        { key: "messages", label: "Direct Mail & Alerts", icon: Mail, badge: dashboard?.unread_messages || undefined },
+      ],
+    },
+  ];
+
+  const activeNavLabel =
+    sidebarGroups.flatMap((g) => g.items).find((i) => i.key === activeTab)?.label || "Employee Workspace";
+
+  const renderSidebar = (isMobile = false) => (
+    <div className="flex h-full flex-col justify-between bg-white px-3.5 py-4">
+      <div>
+        {/* Brand Header */}
+        <div className="mb-4 flex items-center justify-between gap-2 border-b border-[#F0F1F3] px-1.5 pb-4">
+          <div className="flex items-center gap-2 overflow-hidden">
+            {sidebarCollapsed && !isMobile ? (
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#FFF0EC]" title="Netcoder Technology">
+                <span className="h-3.5 w-3.5 rounded-full bg-[#FF5830]" />
+              </span>
+            ) : (
+              <img
+                src="/images/logo.png"
+                alt="Netcoder Technology"
+                className="h-9 w-auto max-w-[160px] object-contain"
+              />
+            )}
+          </div>
+          {(!sidebarCollapsed || isMobile) && (
+            <span className="rounded-md bg-[#101010] px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+              {user.role === "instructor" ? "Faculty" : "Staff"}
+            </span>
+          )}
+        </div>
+
+        {/* Employee Identity Card */}
+        {(!sidebarCollapsed || isMobile) && (
+          <div className="mb-5 rounded-xl border border-[#E5E7EB] bg-[#FAFAFA] p-3">
+            <div className="flex items-center justify-between">
+              <p className="truncate text-xs font-bold text-[#101010]">{user.name}</p>
+              {profile?.employee_code && (
+                <span className="rounded bg-[#FFF0EC] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FF5830]">
+                  {profile.employee_code}
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 truncate text-[11px] text-[#6B7280]">
+              {profile?.designation || user.role} · {profile?.department || "Operations"}
+            </p>
+            <div className="mt-2.5 flex items-center justify-between border-t border-[#E5E7EB] pt-2 text-[11px]">
+              <span className="flex items-center gap-1.5 font-semibold text-[#52545A]">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    todayAtt?.check_in_at && !todayAtt?.check_out_at ? "bg-emerald-500 animate-pulse" : "bg-[#D1D5DB]"
+                  }`}
+                />
+                {todayAtt?.check_in_at
+                  ? todayAtt.check_out_at
+                    ? `Out ${todayAtt.check_out_at}`
+                    : `Clocked In ${todayAtt.check_in_at}`
+                  : "Not Clocked In"}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Sidebar Navigation Groups */}
+        <nav className="space-y-4">
+          {sidebarGroups.map((group) => (
+            <div key={group.label}>
+              {(!sidebarCollapsed || isMobile) && (
+                <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#7B7E87]">
+                  {group.label}
+                </p>
+              )}
+              <div className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  if (item.href) {
+                    return (
+                      <a
+                        key={item.key}
+                        href={item.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`${item.label} (opens in new tab)`}
+                        onClick={() => setSidebarOpen(false)}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#4B4D54] transition hover:bg-[#FFF0EC] hover:text-[#FF5830]"
+                      >
+                        <span className="flex items-center gap-2.5 truncate">
+                          <Icon className="h-4 w-4 shrink-0 text-[#FF5830]" />
+                          {(!sidebarCollapsed || isMobile) && <span className="truncate">{item.label}</span>}
+                        </span>
+                        {(!sidebarCollapsed || isMobile) && (
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#7B7E87]" />
+                        )}
+                      </a>
+                    );
+                  }
+                  const active = activeTab === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      title={item.label}
+                      onClick={() => {
+                        setActiveTab(item.key as EmployeeTab);
+                        setSidebarOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                        active
+                          ? "bg-[#FFF0EC] font-bold text-[#FF5830]"
+                          : "text-[#4B4D54] hover:bg-[#F3F4F6] hover:text-[#101010]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 truncate">
+                        <Icon className={`h-4 w-4 shrink-0 ${active ? "text-[#FF5830]" : "text-[#7B7E87]"}`} />
+                        {(!sidebarCollapsed || isMobile) && <span className="truncate">{item.label}</span>}
+                      </span>
+                      {(!sidebarCollapsed || isMobile) && item.badge !== undefined && item.badge > 0 && (
+                        <span className="rounded-full bg-[#FF5830] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+      </div>
+
+      {/* Bottom Quick Actions */}
+      {(!sidebarCollapsed || isMobile) && (
+        <div className="mt-5 space-y-2 border-t border-[#F0F1F3] pt-4">
+          <Button
+            size="sm"
+            className="w-full justify-between"
+            onClick={() => {
+              setLeaveModalOpen(true);
+              setSidebarOpen(false);
+            }}
+          >
+            <span className="flex items-center gap-1.5">
+              <Plus className="h-3.5 w-3.5" /> Apply Monthly Leave
+            </span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </Button>
+          <button
+            type="button"
+            onClick={async () => {
+              await logout();
+              router.replace("/employee-login");
+            }}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+          >
+            <LogOut className="h-3.5 w-3.5" /> Sign Out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <div className="min-h-screen bg-[#F7F7F8] text-[#101010]">
-      {/* Clean Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-[#E5E7EB] bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <img src="/images/logo.png" alt="Netcoder Technology" className="h-8 w-auto object-contain" />
-            <div className="h-5 w-px bg-[#E5E7EB]" />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-[#101010]">Employee Workspace</span>
-                {profile?.employee_code && (
-                  <span className="rounded border border-[#E5E7EB] bg-[#FAFAFA] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#52545A]">
-                    {profile.employee_code}
-                  </span>
+    <div className="flex min-h-screen bg-[#F7F7F8] text-[#101010]">
+      {/* Desktop Left Sidebar */}
+      <aside
+        className={`hidden shrink-0 border-r border-[#E5E7EB] bg-white transition-all duration-200 lg:block ${
+          sidebarCollapsed ? "w-[72px]" : "w-[260px]"
+        }`}
+      >
+        <div className="sticky top-0 h-screen overflow-y-auto">{renderSidebar(false)}</div>
+      </aside>
+
+      {/* Mobile Drawer */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="fixed inset-0 bg-black/35" onClick={() => setSidebarOpen(false)} />
+          <div className="relative z-10 h-full w-72 overflow-y-auto bg-white shadow-2xl">
+            <button
+              onClick={() => setSidebarOpen(false)}
+              className="absolute right-3 top-4 rounded-xl p-1.5 text-[#52545A] hover:bg-[#F3F4F6]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            {renderSidebar(true)}
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Clean Sticky Top Header */}
+        <header className="sticky top-0 z-20 border-b border-[#E5E7EB] bg-white/95 backdrop-blur">
+          <div className="flex h-[64px] items-center justify-between gap-3 px-4 sm:px-6">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setSidebarOpen(true)}
+                className="rounded-lg border border-[#E5E7EB] p-2 text-[#52545A] hover:bg-[#F7F7F8] lg:hidden"
+                aria-label="Open menu"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed((c) => !c)}
+                className="hidden rounded-lg border border-[#E5E7EB] p-2 text-[#52545A] hover:bg-[#F7F7F8] lg:flex"
+                title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              >
+                {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+              </button>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#FF5830]">
+                  {user.role === "instructor" ? "Faculty Workspace" : "Employee Dashboard"}
+                </p>
+                <h1 className="text-base font-bold text-[#101010] sm:text-lg">{activeNavLabel}</h1>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!todayAtt?.check_in_at ? (
+                <>
+                  <Button size="sm" onClick={() => void handleClock("check-in", "present")} disabled={clockBusy}>
+                    <LogIn className="h-3.5 w-3.5" /> Check In
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleClock("check-in", "wfh")}
+                    disabled={clockBusy}
+                  >
+                    WFH
+                  </Button>
+                </>
+              ) : !todayAtt.check_out_at ? (
+                <Button size="sm" variant="secondary" onClick={() => void handleClock("check-out")} disabled={clockBusy}>
+                  Check Out
+                </Button>
+              ) : null}
+
+              <a
+                href="/netchat"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#FFE1D7] bg-[#FFF0EC] px-3 py-1.5 text-xs font-semibold text-[#FF5830] transition hover:bg-[#FF5830] hover:text-white"
+              >
+                <MessagesSquare className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">NetChat</span>
+                <ExternalLink className="h-3 w-3 opacity-75" />
+              </a>
+              <Button size="sm" variant="outline" onClick={() => setMsgModalOpen(true)}>
+                <Send className="h-3.5 w-3.5" /> Message Admin
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading}>
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Sync
+              </Button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  router.replace("/");
+                }}
+                title="Sign Out"
+                className="rounded-lg border border-[#E5E7EB] p-2 text-[#6B7280] hover:bg-rose-50 hover:text-rose-600"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6">
+          {error && <ErrorBanner message={error} onRetry={() => void loadAll()} />}
+
+          {/* Top Attendance & KPI Strip */}
+          <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-lg border border-[#E5E7EB] bg-white p-4">
+              <div className="flex items-center justify-between text-xs text-[#6B7280]">
+                <span className="font-semibold">Today&apos;s Attendance</span>
+                <Clock className="h-4 w-4 text-[#FF5830]" />
+              </div>
+              <div className="mt-2">
+                {todayAtt?.check_in_at ? (
+                  <div>
+                    <p className="text-sm font-bold text-[#101010]">
+                      In: {todayAtt.check_in_at} {todayAtt.check_out_at ? `· Out: ${todayAtt.check_out_at}` : ""}
+                    </p>
+                    <div className="mt-1">
+                      <StatusBadge status={todayAtt.status} />
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-sm font-semibold text-[#6B7280]">Click Check In above to clock in</p>
                 )}
               </div>
-              <p className="text-[11px] text-[#6B7280]">
-                {user.name} · {profile?.designation || user.role} ({profile?.department || "Operations"})
+            </div>
+
+            <div className="rounded-lg border border-[#E5E7EB] bg-white p-4">
+              <div className="flex items-center justify-between text-xs text-[#6B7280]">
+                <span className="font-semibold">Work Status</span>
+                <ClipboardList className="h-4 w-4 text-[#FF5830]" />
+              </div>
+              <p className="mt-2 text-2xl font-bold tabular-nums text-[#101010]">
+                {dashboard?.tasks_summary.active ?? 0}{" "}
+                <span className="text-xs font-normal text-[#6B7280]">active tasks</span>
+              </p>
+              <p className="mt-1 text-xs text-[#6B7280]">
+                {dashboard?.tasks_summary.completed ?? 0} completed · {dashboard?.tasks_summary.total ?? 0} total assigned
               </p>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {(user.role === "admin" || user.role === "super_admin") && (
-              <Link
-                href="/office"
-                className="rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#101010] hover:bg-[#F7F7F8]"
-              >
-                Open Admin Office →
-              </Link>
-            )}
-            <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading}>
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                await logout();
-                router.replace("/employee-login");
-              }}
-            >
-              <LogOut className="h-3.5 w-3.5" /> Sign Out
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        {error && <ErrorBanner message={error} onRetry={() => void loadAll()} />}
-
-        {/* Top Attendance Clock & KPI Strip */}
-        <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-lg border border-[#E5E7EB] bg-white p-4">
-            <div className="flex items-center justify-between text-xs text-[#6B7280]">
-              <span className="font-semibold">Today&apos;s Attendance</span>
-              <Clock className="h-4 w-4 text-[#FF5830]" />
+            <div className="rounded-lg border border-[#E5E7EB] bg-white p-4">
+              <div className="flex items-center justify-between text-xs text-[#6B7280]">
+                <span className="font-semibold">Monthly Leave ({dashboard?.leave_summary.month || "Current"})</span>
+                <CalendarCheck className="h-4 w-4 text-[#FF5830]" />
+              </div>
+              <p className="mt-2 text-2xl font-bold tabular-nums text-[#101010]">
+                {dashboard?.leave_summary.used ?? 0} / {dashboard?.leave_summary.quota ?? 2}{" "}
+                <span className="text-xs font-normal text-[#6B7280]">days used</span>
+              </p>
+              <p className="mt-1 text-xs text-[#6B7280]">
+                {dashboard?.leave_summary.pending ?? 0} pending approval · {dashboard?.attendance_summary.present ?? 0} present days
+              </p>
             </div>
-            <div className="mt-2 flex items-center justify-between gap-2">
-              {todayAtt?.check_in_at ? (
-                <div>
-                  <p className="text-sm font-bold text-[#101010]">
-                    In: {todayAtt.check_in_at} {todayAtt.check_out_at ? `· Out: ${todayAtt.check_out_at}` : ""}
-                  </p>
-                  <div className="mt-1">
-                    <StatusBadge status={todayAtt.status} />
-                  </div>
-                </div>
-              ) : (
-                <p className="text-sm font-semibold text-[#6B7280]">Not checked in yet</p>
-              )}
-              <div className="flex flex-col gap-1">
-                {!todayAtt?.check_in_at ? (
-                  <>
-                    <Button size="sm" onClick={() => void handleClock("check-in", "present")} disabled={clockBusy}>
-                      <LogIn className="h-3 w-3" /> Check In
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void handleClock("check-in", "wfh")}
-                      disabled={clockBusy}
-                    >
-                      WFH
-                    </Button>
-                  </>
-                ) : !todayAtt.check_out_at ? (
-                  <Button size="sm" variant="secondary" onClick={() => void handleClock("check-out")} disabled={clockBusy}>
-                    Check Out
-                  </Button>
-                ) : null}
+
+            <div className="rounded-lg border border-[#E5E7EB] bg-white p-4">
+              <div className="flex items-center justify-between text-xs text-[#6B7280]">
+                <span className="font-semibold">Latest Salary Status</span>
+                <Wallet className="h-4 w-4 text-[#FF5830]" />
+              </div>
+              <p className="mt-2 text-2xl font-bold tabular-nums text-[#101010]">
+                ₹{Number(dashboard?.latest_salary?.net_salary ?? monthlyPackage ?? 0).toLocaleString()}
+              </p>
+              <div className="mt-1 flex items-center gap-2 text-xs text-[#6B7280]">
+                <span>{dashboard?.latest_salary?.salary_month || "Package"}</span>
+                {dashboard?.latest_salary && <StatusBadge status={dashboard.latest_salary.status} />}
               </div>
             </div>
           </div>
-
-          <div className="rounded-lg border border-[#E5E7EB] bg-white p-4">
-            <div className="flex items-center justify-between text-xs text-[#6B7280]">
-              <span className="font-semibold">Work Status</span>
-              <ClipboardList className="h-4 w-4 text-[#FF5830]" />
-            </div>
-            <p className="mt-2 text-2xl font-bold tabular-nums text-[#101010]">
-              {dashboard?.tasks_summary.active ?? 0}{" "}
-              <span className="text-xs font-normal text-[#6B7280]">active tasks</span>
-            </p>
-            <p className="mt-1 text-xs text-[#6B7280]">
-              {dashboard?.tasks_summary.completed ?? 0} completed · {dashboard?.tasks_summary.total ?? 0} total assigned
-            </p>
-          </div>
-
-          <div className="rounded-lg border border-[#E5E7EB] bg-white p-4">
-            <div className="flex items-center justify-between text-xs text-[#6B7280]">
-              <span className="font-semibold">Monthly Leave ({dashboard?.leave_summary.month || "Current"})</span>
-              <CalendarCheck className="h-4 w-4 text-[#FF5830]" />
-            </div>
-            <p className="mt-2 text-2xl font-bold tabular-nums text-[#101010]">
-              {dashboard?.leave_summary.used ?? 0} / {dashboard?.leave_summary.quota ?? 2}{" "}
-              <span className="text-xs font-normal text-[#6B7280]">days used</span>
-            </p>
-            <p className="mt-1 text-xs text-[#6B7280]">
-              {dashboard?.leave_summary.pending ?? 0} pending approval · {dashboard?.attendance_summary.present ?? 0} present days
-            </p>
-          </div>
-
-          <div className="rounded-lg border border-[#E5E7EB] bg-white p-4">
-            <div className="flex items-center justify-between text-xs text-[#6B7280]">
-              <span className="font-semibold">Latest Salary Status</span>
-              <Wallet className="h-4 w-4 text-[#FF5830]" />
-            </div>
-            <p className="mt-2 text-2xl font-bold tabular-nums text-[#101010]">
-              ₹{Number(dashboard?.latest_salary?.net_salary ?? monthlyPackage ?? 0).toLocaleString()}
-            </p>
-            <div className="mt-1 flex items-center gap-2 text-xs text-[#6B7280]">
-              <span>{dashboard?.latest_salary?.salary_month || "Package"}</span>
-              {dashboard?.latest_salary && <StatusBadge status={dashboard.latest_salary.status} />}
-            </div>
-          </div>
-        </div>
-
-        {/* Workspace Navigation Tabs */}
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] pb-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { key: "tasks", label: "Work Status", icon: Briefcase },
-                { key: "attendance", label: "Attendance Record", icon: CalendarCheck },
-                { key: "leaves", label: "Monthly Leave Apply", icon: FileText },
-                { key: "salaries", label: "Salary Status", icon: Wallet },
-                {
-                  key: "messages",
-                  label: `Messages & Updates${dashboard?.unread_messages ? ` (${dashboard.unread_messages})` : ""}`,
-                  icon: Mail,
-                },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setActiveTab(tab.key)}
-                  className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold transition ${
-                    active
-                      ? "border-[#101010] bg-[#101010] text-white"
-                      : "border-[#E5E7EB] bg-white text-[#4B4D54] hover:bg-[#FAFAFA]"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => setMsgModalOpen(true)}>
-              <Send className="h-3.5 w-3.5" /> Message Admin
-            </Button>
-            <Button size="sm" onClick={() => setLeaveModalOpen(true)}>
-              <Plus className="h-3.5 w-3.5" /> Apply Leave
-            </Button>
-          </div>
-        </div>
 
         {loading && !dashboard ? (
           <LoadingSkeleton rows={5} />
         ) : (
           <>
-            {/* Tab 1: Work Status */}
-            {activeTab === "tasks" && (
-              <div className="overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
-                <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#FAFAFA] px-4 py-3">
-                  <div>
-                    <h2 className="text-sm font-bold text-[#101010]">Assigned Work &amp; Progress</h2>
-                    <p className="text-[11px] text-[#6B7280]">Update task status, progress %, and work notes for your manager.</p>
-                  </div>
-                </div>
-                {tasks.length === 0 ? (
-                  <div className="p-6">
-                    <EmptyState
-                      title="No work assigned yet"
-                      description="Tasks assigned by Super Admin or Admin will appear here."
-                    />
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-[#E5E7EB] bg-[#FAFAFA] text-[11px] font-semibold uppercase tracking-wide text-[#6B7280]">
-                          <th className="px-4 py-2.5">Task</th>
-                          <th className="px-4 py-2.5">Client</th>
-                          <th className="px-4 py-2.5">Priority</th>
-                          <th className="px-4 py-2.5">Progress</th>
-                          <th className="px-4 py-2.5">Status</th>
-                          <th className="px-4 py-2.5">Due Date</th>
-                          <th className="px-4 py-2.5 text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E5E7EB]">
-                        {tasks.map((t) => (
-                          <tr key={t.id} className="hover:bg-[#FAFAFA]">
-                            <td className="px-4 py-3">
-                              <p className="font-semibold text-[#101010]">{t.title}</p>
-                              {t.work_note && <p className="mt-0.5 text-[11px] text-[#6B7280]">Note: {t.work_note}</p>}
-                            </td>
-                            <td className="px-4 py-3 text-[#374151]">{t.client_name || "Internal"}</td>
-                            <td className="px-4 py-3">
-                              <StatusBadge status={t.priority} />
-                            </td>
-                            <td className="px-4 py-3">
-                              <div className="flex items-center gap-2">
-                                <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[#E5E7EB]">
-                                  <div
-                                    className="h-full bg-[#FF5830]"
-                                    style={{ width: `${Math.min(100, t.progress_percent)}%` }}
-                                  />
-                                </div>
-                                <span className="tabular-nums text-[11px] font-semibold">{t.progress_percent}%</span>
-                              </div>
-                            </td>
-                            <td className="px-4 py-3">
-                              <StatusBadge status={t.status} />
-                            </td>
-                            <td className="px-4 py-3 text-[#6B7280]">{t.due_date || "—"}</td>
-                            <td className="px-4 py-3 text-right">
-                              <Button size="sm" variant="outline" onClick={() => openTaskModal(t)}>
-                                Update Status
-                              </Button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
+            {/* Tab 1: Task Management */}
+            {activeTab === "tasks" && <TaskManagementBoard mode="employee" onStatsChange={() => void loadAll()} />}
 
             {/* Tab 2: Attendance Record */}
             {activeTab === "attendance" && (
@@ -772,60 +857,8 @@ export default function EmployeePortalPage() {
             )}
           </>
         )}
-      </main>
-
-      {/* Update Work Status Modal */}
-      <Modal
-        open={Boolean(editingTask)}
-        onClose={() => setEditingTask(null)}
-        title="Update Work Status"
-        subtitle={editingTask?.title}
-      >
-        <form onSubmit={handleUpdateTask} className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Work Status">
-              <select
-                className={inputCls}
-                value={taskForm.status}
-                onChange={(e) => setTaskForm({ ...taskForm, status: e.target.value as EmployeeTask["status"] })}
-              >
-                <option value="pending">Pending</option>
-                <option value="in_progress">In Progress</option>
-                <option value="review">Ready for Review</option>
-                <option value="completed">Completed</option>
-                <option value="blocked">Blocked</option>
-              </select>
-            </FormField>
-            <FormField label="Progress (%)">
-              <input
-                type="number"
-                min={0}
-                max={100}
-                className={inputCls}
-                value={taskForm.progress_percent}
-                onChange={(e) => setTaskForm({ ...taskForm, progress_percent: e.target.value })}
-              />
-            </FormField>
-          </div>
-          <FormField label="Work Update Note">
-            <textarea
-              rows={3}
-              className={inputCls}
-              value={taskForm.work_note}
-              onChange={(e) => setTaskForm({ ...taskForm, work_note: e.target.value })}
-              placeholder="Share progress details or blockers..."
-            />
-          </FormField>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setEditingTask(null)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={savingTask}>
-              {savingTask ? "Saving..." : "Save Work Update"}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        </main>
+      </div>
 
       {/* Apply Monthly Leave Modal */}
       <Modal

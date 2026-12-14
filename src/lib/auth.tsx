@@ -8,13 +8,19 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string, allowedRoles?: UserRole[]) => Promise<User>;
+  loginWithFirebase: (
+    idToken: string,
+    allowedRoles?: UserRole[],
+    expectedEmail?: string,
+    portal?: "employee" | "admin"
+  ) => Promise<User>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   hasPermission: (perm: string) => boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-const PORTAL_ROLES: UserRole[] = ["super_admin", "admin", "employee"];
+const PORTAL_ROLES: UserRole[] = ["super_admin", "admin", "employee", "instructor", "student"];
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -61,10 +67,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (!allowedRoles.includes(res.user.role)) {
         throw new Error(
-          allowedRoles.includes("employee")
-            ? "Only Employee, Admin, or Super Admin accounts can sign in here."
-            : "Only Super Admin and Admin accounts can access the Admin Dashboard. Employees please use /employee-login."
+          allowedRoles.includes("employee") || allowedRoles.includes("instructor")
+            ? "Only Faculty, Employee, Admin, or Super Admin accounts can sign in here."
+            : "Only Super Admin and Admin accounts can access the Admin Dashboard. Faculty & Employees please use /employee-login."
         );
+      }
+
+      setStoredToken(res.token);
+      setUser(res.user);
+      return res.user;
+    },
+    []
+  );
+
+  const loginWithFirebase = useCallback(
+    async (
+      idToken: string,
+      allowedRoles: UserRole[] = ["employee", "instructor"],
+      expectedEmail?: string,
+      portal: "employee" | "admin" = "employee"
+    ): Promise<User> => {
+      const res = await apiFetch<{ token: string; user: User }>("/auth/firebase-login", {
+        method: "POST",
+        body: JSON.stringify({
+          id_token: idToken,
+          expected_email: expectedEmail || undefined,
+          portal,
+          device_name: "netcoder-firebase",
+        }),
+      });
+
+      if (!allowedRoles.includes(res.user.role)) {
+        throw new Error("Your authorized email does not have access to this portal.");
       }
 
       setStoredToken(res.token);
@@ -95,7 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser, hasPermission }}>
+    <AuthContext.Provider value={{ user, loading, login, loginWithFirebase, logout, refreshUser, hasPermission }}>
       {children}
     </AuthContext.Provider>
   );

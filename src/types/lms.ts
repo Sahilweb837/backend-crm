@@ -5,6 +5,8 @@ export interface User {
   name: string;
   email: string;
   role: UserRole;
+  employee_code?: string | null;
+  roll_number?: string | null;
   phone?: string | null;
   avatar_url?: string | null;
   headline?: string | null;
@@ -120,7 +122,7 @@ export interface Batch {
   id: number;
   course_id: number;
   instructor_id: number;
-  course?: { id: number; title: string; slug?: string } | null;
+  course?: { id: number; title: string; slug?: string; instructor?: { id: number; name: string } | null } | null;
   instructor?: { id: number; name: string; email?: string } | null;
   name: string;
   code: string;
@@ -139,7 +141,7 @@ export interface Enrollment {
   course_id: number;
   batch_id?: number | null;
   student?: { id: number; name: string; email: string; avatar_url?: string | null } | null;
-  course?: { id: number; title: string; slug?: string } | null;
+  course?: { id: number; title: string; slug?: string; instructor?: { id: number; name: string } | null } | null;
   batch?: { id: number; name: string; code?: string } | null;
   status: "active" | "completed" | "paused" | "cancelled";
   progress_percent: string | number;
@@ -603,18 +605,51 @@ export interface EmployeeTask {
   id: number;
   employee_id: number;
   assigned_by?: number | null;
-  employee?: { id: number; name: string; email: string } | null;
+  employee?: { id: number; name: string; email: string; role?: string } | null;
   assigner?: { id: number; name: string; role: string } | null;
   title: string;
   description?: string | null;
   client_name?: string | null;
+  category?: string | null;
   priority: "low" | "medium" | "high" | "urgent";
   status: "pending" | "in_progress" | "review" | "completed" | "blocked";
   progress_percent: number;
   due_date?: string | null;
   work_note?: string | null;
+  comments_count?: number;
   completed_at?: string | null;
   created_at?: string;
+}
+
+export interface EmployeeTaskComment {
+  id: number;
+  task_id: number;
+  user_id: number;
+  comment: string;
+  user?: {
+    id: number;
+    name: string;
+    email: string;
+    role: string;
+  } | null;
+  created_at: string;
+}
+
+export interface TaskSummaryStats {
+  total: number;
+  pending: number;
+  in_progress: number;
+  review: number;
+  blocked: number;
+  completed: number;
+  overdue: number;
+}
+
+export interface AssignableStaffUser {
+  id: number;
+  name: string;
+  email: string;
+  role: UserRole;
 }
 
 export interface EmployeeAttendance {
@@ -799,4 +834,184 @@ export interface CampaignOverviewData {
     students_count: number;
   };
   settings: CampaignSettingsData;
+}
+
+export interface SuperAdminStaffUser extends EmployeeRecord {
+  active_sessions?: number;
+  instructed_courses_count?: number;
+}
+
+export interface SuperAdminOverviewData {
+  roles: {
+    super_admin: number;
+    admin: number;
+    instructor: number;
+    employee: number;
+    student: number;
+  };
+  active_sessions: number;
+  courses_count: number;
+  crm_leads_count: number;
+  open_tasks: number;
+  pending_leaves: number;
+  unpaid_salaries: number;
+  monthly_expenses: number;
+  system: {
+    db_connected: boolean;
+    php_version: string;
+    laravel_version: string;
+    app_env: string;
+    app_url: string;
+  };
+  recent_audits: AuditLogItem[];
+}
+
+export interface StudentAdmissionRecord {
+  id: number;
+  user_id: number;
+  roll_number: string;
+  guardian_name?: string | null;
+  guardian_phone?: string | null;
+  city?: string | null;
+  address?: string | null;
+  course_id?: number | null;
+  batch_id?: number | null;
+  course?: { id: number; title: string; price?: string | number } | null;
+  batch?: { id: number; name: string; code: string; schedule_summary?: string | null } | null;
+  admission_date?: string | null;
+  fee_total: string | number;
+  fee_discount: string | number;
+  fee_paid: string | number;
+  installment_plan: string;
+  next_fee_due_date?: string | null;
+  academic_status: "active" | "completed" | "dropped" | "on_hold";
+  remarks?: string | null;
+}
+
+export interface StudentFeeTransactionItem {
+  id: number;
+  student_id: number;
+  admission_id?: number | null;
+  receipt_number: string;
+  amount: string | number;
+  payment_mode: "upi" | "cash" | "bank_transfer" | "card";
+  payment_date: string;
+  fee_type: string;
+  notes?: string | null;
+  student?: { id: number; name: string; email: string; phone?: string | null } | null;
+  admission?: { id: number; roll_number: string } | null;
+  collector?: { id: number; name: string } | null;
+  created_at?: string;
+}
+
+export interface InstituteStudentItem extends User {
+  student_admission?: StudentAdmissionRecord | null;
+  student_fee_transactions?: StudentFeeTransactionItem[];
+  attendances_count?: number;
+}
+
+export interface InstituteOverviewData {
+  kpis: {
+    total_students: number;
+    active_students: number;
+    active_batches: number;
+    total_collectible: number;
+    total_collected: number;
+    pending_fee_amount: number;
+    fully_paid_count: number;
+    pending_fee_students: number;
+    attendance_rate: number;
+    certificates_issued: number;
+  };
+  recent_receipts: StudentFeeTransactionItem[];
+  batches_summary: Array<{
+    id: number;
+    name: string;
+    code: string;
+    status: string;
+    max_students: number;
+    enrollments_count?: number;
+    course?: { id: number; title: string } | null;
+    instructor?: { id: number; name: string } | null;
+  }>;
+  courses: Array<{ id: number; title: string; price: string | number; status: string }>;
+  batches: Array<{ id: number; course_id: number; name: string; code: string; status: string; schedule_summary?: string | null }>;
+}
+
+export type NetChatChannelIcon =
+  | "hash"
+  | "megaphone"
+  | "code"
+  | "briefcase"
+  | "users"
+  | "graduation-cap"
+  | "shield"
+  | "target"
+  | "sparkles"
+  | "folder";
+
+export interface TeamChannelItem {
+  id: number;
+  name: string;
+  slug: string;
+  description?: string | null;
+  type: "public" | "private" | "dm";
+  icon?: NetChatChannelIcon | string;
+  is_archived?: boolean;
+  dm_user_a?: number | null;
+  dm_user_b?: number | null;
+  created_by?: number | null;
+  messages_count?: number;
+  members_count?: number;
+  member_ids?: number[];
+  unread_count?: number;
+  can_manage?: boolean;
+}
+
+export interface TeamChannelMemberItem {
+  id: number;
+  channel_id: number;
+  user_id: number;
+  role: "owner" | "admin" | "member";
+  last_read_at?: string | null;
+  user?: {
+    id: number;
+    name: string;
+    email: string;
+    role: string;
+    headline?: string | null;
+    last_active_at?: string | null;
+  } | null;
+}
+
+export interface TeamMessageItem {
+  id: number;
+  channel_id: number;
+  user_id: number;
+  parent_id?: number | null;
+  body: string;
+  attachment_url?: string | null;
+  attachment_name?: string | null;
+  is_pinned: boolean;
+  is_edited?: boolean;
+  edited_at?: string | null;
+  reactions_json?: Record<string, number[]> | null;
+  replies_count?: number;
+  user?: {
+    id: number;
+    name: string;
+    email: string;
+    role: string;
+    headline?: string | null;
+  } | null;
+  created_at: string;
+}
+
+export interface TeamTeammateItem {
+  id: number;
+  name: string;
+  email: string;
+  role: UserRole;
+  headline?: string | null;
+  is_online: boolean;
 }
