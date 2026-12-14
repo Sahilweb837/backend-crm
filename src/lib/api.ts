@@ -1,4 +1,19 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api/v1";
+const PRODUCTION_API_URL = "https://phplaravel-1264585-6836193.cloudwaysapps.com/api/v1";
+const LOCAL_API_URL = "http://127.0.0.1:8000/api/v1";
+
+function resolveApiBaseUrl(): string {
+  const envUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (envUrl) return envUrl.replace(/\/+$/, "");
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host === "localhost" || host === "127.0.0.1") {
+      return LOCAL_API_URL;
+    }
+  }
+  return PRODUCTION_API_URL;
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 const TOKEN_STORAGE_KEY = "netcoder_lms_token";
 
 export class ApiError extends Error {
