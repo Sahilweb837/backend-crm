@@ -12,6 +12,7 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
+  Download,
   ExternalLink,
   FileText,
   LogIn,
@@ -41,6 +42,7 @@ import { useToast } from "@/components/ui/ToastProvider";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { TaskManagementBoard } from "@/components/tasks/TaskManagementBoard";
+import { NetChatInstallModal, useIsDesktopApp } from "@/components/chat/NetChatInstallModal";
 import type {
   AppNotification,
   EmployeeAttendance,
@@ -89,6 +91,8 @@ export default function EmployeePortalPage() {
   const [msgModalOpen, setMsgModalOpen] = useState(false);
   const [msgForm, setMsgForm] = useState({ recipient_id: "", subject: "", body: "" });
   const [sendingMsg, setSendingMsg] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
+  const isDesktopApp = useIsDesktopApp();
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -503,6 +507,12 @@ export default function EmployeePortalPage() {
                 <span className="hidden sm:inline">NetChat</span>
                 <ExternalLink className="h-3 w-3 opacity-75" />
               </a>
+              {!isDesktopApp && (
+                <Button size="sm" variant="outline" onClick={() => setInstallOpen(true)}>
+                  <Download className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Install App</span>
+                </Button>
+              )}
               <Button size="sm" variant="outline" onClick={() => setMsgModalOpen(true)}>
                 <Send className="h-3.5 w-3.5" /> Message Admin
               </Button>
@@ -972,6 +982,7 @@ export default function EmployeePortalPage() {
           </div>
         </form>
       </Modal>
+      <NetChatInstallModal open={installOpen} onClose={() => setInstallOpen(false)} />
     </div>
   );
 }

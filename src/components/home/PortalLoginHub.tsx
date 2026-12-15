@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CheckCircle2, Mail } from "lucide-react";
+import { ArrowRight, CheckCircle2, Download } from "lucide-react";
+import { NetChatInstallModal } from "@/components/chat/NetChatInstallModal";
 import { useAuth } from "@/lib/auth";
 import { apiFetch, ApiError } from "@/lib/api";
 import {
@@ -26,6 +27,7 @@ export function PortalLoginHub({ standalone = true }: { standalone?: boolean }) 
   const [magicSentTo, setMagicSentTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [firebaseCfg, setFirebaseCfg] = useState<FirebasePublicConfig | null>(null);
+  const [installOpen, setInstallOpen] = useState(false);
 
   useEffect(() => {
     void fetchFirebasePublicConfig().then(async (cfg) => {
@@ -238,12 +240,24 @@ export function PortalLoginHub({ standalone = true }: { standalone?: boolean }) 
 
             </form>
 
-            <p className="mt-8 text-center text-xs text-[var(--text-muted)] sm:mt-10">
+            <div className="mt-6 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setInstallOpen(true)}
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-warm)] bg-[var(--bg-canvas)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--brand-orange)] hover:text-[var(--brand-orange)]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Install NetChat Desktop App (Windows &amp; macOS)</span>
+              </button>
+            </div>
+
+            <p className="mt-6 text-center text-xs text-[var(--text-muted)] sm:mt-8">
               Access restricted to active emails configured in Netcoder  .
             </p>
           </div>
         </div>
       </div >
+      <NetChatInstallModal open={installOpen} onClose={() => setInstallOpen(false)} />
     </main >
   );
 }

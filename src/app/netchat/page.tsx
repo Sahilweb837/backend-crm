@@ -2,8 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, MessagesSquare, Moon, Sun } from "lucide-react";
+import { LogOut, MessagesSquare, Moon, Sun, Download } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { NetChatInstallModal, useIsDesktopApp } from "@/components/chat/NetChatInstallModal";
 import {
   NetChatWorkspace,
   type NetChatAppearance,
@@ -16,6 +17,8 @@ export default function NetChatStandalonePage() {
   const { user, loading, logout } = useAuth();
   const router = useRouter();
   const [themeMode, setThemeMode] = useState<NetChatThemeMode>("light");
+  const [installOpen, setInstallOpen] = useState(false);
+  const isDesktopApp = useIsDesktopApp();
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -143,6 +146,21 @@ export default function NetChatStandalonePage() {
 
           {/* Theme & User Controls (Pure NetChat Header — no Admin/Office links) */}
           <div className="flex items-center gap-1.5 sm:gap-2">
+            {!isDesktopApp && (
+              <button
+                type="button"
+                onClick={() => setInstallOpen(true)}
+                title="Install NetChat Desktop App"
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition ${
+                  isDark
+                    ? "border-white/15 bg-white/10 text-white hover:bg-white/20"
+                    : "border-[#FFE1D7] bg-[#FFF0EC] text-[#FF5830] hover:bg-[#FF5830] hover:text-white"
+                }`}
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">Install App</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -206,6 +224,7 @@ export default function NetChatStandalonePage() {
       <main className="min-h-0 flex-1 sm:p-2.5 lg:p-3">
         <NetChatWorkspace heightClass="h-full" standalone />
       </main>
+      <NetChatInstallModal open={installOpen} onClose={() => setInstallOpen(false)} />
     </div>
   );
 }
